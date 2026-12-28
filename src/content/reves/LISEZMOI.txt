@@ -1,0 +1,10 @@
+Un rêve = un fichier .md dans ce dossier, par exemple 2027-01-03.md :
+
+---
+date: 2027-01-03
+titre: Le train sous la mer      (facultatif)
+---
+
+Le texte du rêve, librement.
+
+Avec « brouillon: true », le rêve n'apparaît que pendant le travail sur le site.

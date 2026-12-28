@@ -1,0 +1,14 @@
+---
+import Base from '../layouts/Base.astro';
+import { formaterDate } from '../lib/contenu';
+// Le texte se modifie dans src/content/pages/en-ce-moment.md.
+import { Content, frontmatter } from '../content/pages/en-ce-moment.md';
+
+const miseAJour = frontmatter.miseAJour ? new Date(frontmatter.miseAJour) : undefined;
+---
+
+<Base titre={frontmatter.titre}>
+	<h1>{frontmatter.titre}</h1>
+	{miseAJour && <p class="discret">Mis à jour le {formaterDate(miseAJour)}</p>}
+	<Content />
+</Base>

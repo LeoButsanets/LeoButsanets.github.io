@@ -1,0 +1,491 @@
+---
+import Base from '../layouts/Base.astro';
+import Ecran from './Ecran.astro';
+import type { ImageMetadata } from 'astro';
+import type { Piece } from '../scene/pieces';
+
+interface Props {
+	piece: Piece;
+}
+const { piece } = Astro.props;
+
+// Les dessins de src/assets/scene/<pièce>/ : fond.png pour le décor,
+// <id>.png pour le calque d'un objet (même taille que le décor).
+const fichiers = import.meta.glob<{ default: ImageMetadata }>(
+	'../assets/scene/*/*.{png,webp,jpg,jpeg}',
+	{ eager: true }
+);
+const dessins = new Map<string, ImageMetadata>();
+for (const [chemin, m] of Object.entries(fichiers)) {
+	const [dossier, fichier] = chemin.split('/').slice(-2);
+	if (dossier === piece.id) dessins.set(fichier.replace(/\.\w+$/, ''), m.default);
+}
+const fond = dessins.get('fond');
+if (!fond) throw new Error(`Il manque le fond dans src/assets/scene/${piece.id}/`);
+
+// Pièce dessinée par calques : la liste vient de src/scene/<pièce>.calques.json.
+interface Calque {
+	id: string;
+	x: number;
+	y: number;
+	l: number;
+	h: number;
+}
+const listes = import.meta.glob<{ default: { calques: Calque[]; couleurFond?: string } }>('../scene/*.calques.json', {
+	eager: true
+});
+const liste = listes[`../scene/${piece.id}.calques.json`]?.default;
+const calques = liste?.calques ?? [];
+const couleurFond = liste?.couleurFond;
+const place = new Map(calques.map((c) => [c.id, c]));
+
+// Ce qu'on dessine, de l'arrière vers l'avant : les calques dans l'ordre du dessin,
+// puis les objets sans calque (simples zones posées sur le fond).
+const config = new Map(piece.objets.map((o) => [o.id, o]));
+// Lumières de la pièce, placées d'après leur calque.
+const lumieres = (piece.lumieres ?? []).flatMap((l) => {
+	const c = place.get(l.objet);
+	return c ? [{ ...l, x: c.x + c.l * l.ancre[0], y: c.y + c.h * l.ancre[1] }] : [];
+});
+const jourNuit = piece.lumieres !== undefined;
+
+// Faisceaux : la vitre, la tache au sol, le volume de lumière entre les deux, et les traits.
+type Pt = [number, number];
+const entre = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const liste2 = (pts: Pt[]) => pts.map((p) => p.join(',')).join(' ');
+const faisceaux = (piece.faisceaux ?? []).map((f) => {
+	const [vHG, vHD, vBD, vBG] = f.vitre;
+	const [sHG, sHD, sBD, sBG] = f.sol;
+	const traits = Array.from({ length: f.traits }, (_, i) => {
+		const t = (i + 0.5) / f.traits;
+		// Chaque trait part du milieu de la vitre et arrive au milieu de la tache.
+		const depart = entre(entre(vHG, vHD, t), entre(vBG, vBD, t), 0.5);
+		const arrivee = entre(entre(sHG, sHD, t), entre(sBG, sBD, t), 0.5);
+		return { depart, arrivee };
+	});
+	return {
+		...f,
+		vitrePts: liste2(f.vitre),
+		solPts: liste2(f.sol),
+		volumePts: liste2([vHG, vHD, vBD, sHD, sBD, sBG, sHG, vBG]),
+		traits
+	};
+});
+
+const elements = [
+	...calques.map((c) => ({ calque: c, objet: config.get(c.id) })),
+	...piece.objets.filter((o) => !place.has(o.id)).map((o) => ({ calque: undefined, objet: o }))
+];
+const [cx, cy, cl, ch] = piece.cadre;
+const titre = piece.adresse === '/' ? undefined : piece.nom;
+---
+
+<Base immersif titre={titre}>
+	<main class="piece" style={couleurFond && `--scene-mur: ${couleurFond}`} data-moment="jour" data-lampe="eteinte" data-jour-nuit={jourNuit ? '' : undefined}>
+		<script is:inline>
+			(() => {
+				// Avant le premier affichage : nuit de 19 h à 7 h chez le visiteur.
+				// Pour essayer : ajouter ?moment=nuit ou ?moment=jour à l'adresse.
+				const piece = document.currentScript.parentElement;
+				if (!('jourNuit' in piece.dataset)) return;
+				const force = new URLSearchParams(location.search).get('moment');
+				const h = new Date().getHours();
+				const nuit = force ? force === 'nuit' : h >= 19 || h < 7;
+				piece.dataset.moment = nuit ? 'nuit' : 'jour';
+				piece.dataset.lampe = nuit ? 'allumee' : 'eteinte';
+			})();
+		</script>
+		<h1 class="invisible">{piece.nom}</h1>
+		<svg
+			viewBox={`${cx} ${cy} ${cl} ${ch}`}
+			style={`aspect-ratio: ${cl} / ${ch}`}
+			role="group"
+			aria-label={piece.nom}
+		>
+			<rect class="papier" x="-20000" y="-20000" width="40000" height="40000" />
+			<clipPath id="cadre">
+				<rect x={cx} y={cy} width={cl} height={ch} />
+			</clipPath>
+			<image href={fond.src} width={fond.width} height={fond.height} clip-path="url(#cadre)" />
+			{
+				elements.map(({ calque, objet: o }) => {
+					const image = calque && dessins.get(calque.id);
+					const dessin = calque && image && (
+						<image
+							class="calque"
+							href={image.src}
+							x={calque.x}
+							y={calque.y}
+							width={calque.l}
+							height={calque.h}
+						/>
+					);
+					// Calque sans destination : simple décor.
+					if (!o) return dessin;
+					const zone = o.zone ?? (calque && [calque.x, calque.y, calque.l, calque.h]);
+					if (!zone) throw new Error(`L'objet « ${o.id} » n'a ni calque ni zone`);
+					const [x, y, w, h] = zone;
+					const contenu = (
+						<>
+							{dessin}
+							<rect class="zone" x={x} y={y} width={w} height={h} rx="14" />
+							<text class="nom" x={x + w / 2} y={y + h / 2}>
+								{o.nom}
+							</text>
+						</>
+					);
+					const origine = `transform-origin: ${x + w / 2}px ${y + h}px`;
+					return o.vers ? (
+						<a class:list={['objet', { dessine: dessin }]} href={o.vers} aria-label={o.nom} style={origine}>
+							{contenu}
+						</a>
+					) : (
+						<g
+							class:list={['objet', { dessine: dessin }]}
+							role="button"
+							tabindex="0"
+							aria-label={o.nom}
+							data-mot={o.mot}
+							data-action={o.action}
+							style={origine}
+						>
+							{contenu}
+						</g>
+					);
+				})
+			}
+			{
+				jourNuit && (
+					<>
+						<defs>
+							<radialGradient id="trou">
+								<stop offset="0" stop-color="#000" stop-opacity="1" />
+								<stop offset="0.45" stop-color="#000" stop-opacity="0.75" />
+								<stop offset="1" stop-color="#000" stop-opacity="0" />
+							</radialGradient>
+							{lumieres.map((l) => (
+								<radialGradient id={`lueur-${l.objet}`}>
+									<stop offset="0" stop-color={l.couleur} stop-opacity="0.55" />
+									<stop offset="1" stop-color={l.couleur} stop-opacity="0" />
+								</radialGradient>
+							))}
+							<filter id="flou-doux" x="-20%" y="-20%" width="140%" height="140%">
+								<feGaussianBlur stdDeviation="16" />
+							</filter>
+							<filter id="flou-trait" x="-20%" y="-20%" width="140%" height="140%">
+								<feGaussianBlur stdDeviation="5" />
+							</filter>
+							{/* Le voile est plein partout, sauf autour des lumières. */}
+							<mask id="voile-masque" maskUnits="userSpaceOnUse" x="-20000" y="-20000" width="40000" height="40000">
+								<rect x="-20000" y="-20000" width="40000" height="40000" fill="#fff" />
+								{lumieres.map((l) => (
+									<circle
+										class:list={['trou', { interrupteur: l.interrupteur }]}
+										cx={l.x}
+										cy={l.y}
+										r={l.rayon}
+										fill="url(#trou)"
+										style={`--force: ${l.force}`}
+									/>
+								))}
+								{faisceaux.map((f) => (
+									<g filter="url(#flou-doux)">
+										<polygon points={f.volumePts} fill="#000" opacity="0.18" />
+										<polygon points={f.vitrePts} fill="#000" opacity="0.75" />
+										<polygon points={f.solPts} fill="#000" opacity={f.force} />
+									</g>
+								))}
+							</mask>
+						</defs>
+						<rect class="voile" x="-20000" y="-20000" width="40000" height="40000" mask="url(#voile-masque)" />
+						{lumieres.map((l) => (
+							<circle
+								class:list={['lueur', { interrupteur: l.interrupteur }]}
+								cx={l.x}
+								cy={l.y}
+								r={l.rayon * 0.8}
+								fill={`url(#lueur-${l.objet})`}
+							/>
+						))}
+						{faisceaux.map((f) => (
+							<g class="faisceau">
+								<polygon points={f.solPts} fill={f.couleur} opacity="0.3" filter="url(#flou-doux)" />
+								<g filter="url(#flou-trait)" stroke={f.couleur} stroke-linecap="round">
+									{f.traits.map((t, i) => (
+										<line
+											x1={t.depart[0]}
+											y1={t.depart[1]}
+											x2={t.arrivee[0]}
+											y2={t.arrivee[1]}
+											stroke-width={i % 2 ? 10 : 22}
+											opacity={i % 2 ? 0.35 : 0.2}
+										/>
+									))}
+								</g>
+							</g>
+						))}
+					</>
+				)
+			}
+		</svg>
+		<p class="mot" aria-live="polite"></p>
+		<div class="coin">
+			<button type="button" id="plan" aria-pressed="false">?</button>
+			{jourNuit && <button type="button" id="moment" aria-label="Passer du jour à la nuit">☾</button>}
+			<a href="/plan">plan</a>
+			{piece.passages?.map((p) => <a href={p.vers}>{p.nom} →</a>)}
+		</div>
+		{piece.objets.some((o) => o.action === 'ecran') && <Ecran />}
+	</main>
+</Base>
+
+<script>
+	// Un objet sans destination dit juste un mot.
+	const mot = document.querySelector<HTMLElement>('.mot')!;
+	let minuterie: number | undefined;
+	const dire = (texte: string) => {
+		mot.textContent = texte;
+		mot.classList.add('visible');
+		clearTimeout(minuterie);
+		minuterie = window.setTimeout(() => mot.classList.remove('visible'), 3500);
+	};
+	for (const el of document.querySelectorAll<SVGGElement>('[data-mot]')) {
+		el.addEventListener('click', () => dire(el.dataset.mot ?? ''));
+		el.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				dire(el.dataset.mot ?? '');
+			}
+		});
+	}
+
+	// La lampe s'allume et s'éteint ; le bouton lune passe du jour à la nuit.
+	const piece = document.querySelector<HTMLElement>('.piece')!;
+	const basculerLampe = () => {
+		piece.dataset.lampe = piece.dataset.lampe === 'allumee' ? 'eteinte' : 'allumee';
+	};
+	for (const el of document.querySelectorAll<SVGGElement>('[data-action="lampe"]')) {
+		el.setAttribute('aria-pressed', String(piece.dataset.lampe === 'allumee'));
+		const agir = () => {
+			basculerLampe();
+			el.setAttribute('aria-pressed', String(piece.dataset.lampe === 'allumee'));
+		};
+		el.addEventListener('click', agir);
+		el.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				agir();
+			}
+		});
+	}
+	const lune = document.querySelector<HTMLButtonElement>('#moment');
+	const afficherLune = () => {
+		if (lune) lune.textContent = piece.dataset.moment === 'nuit' ? '☀' : '☾';
+	};
+	afficherLune();
+	lune?.addEventListener('click', () => {
+		const nuit = piece.dataset.moment !== 'nuit';
+		piece.dataset.moment = nuit ? 'nuit' : 'jour';
+		piece.dataset.lampe = nuit ? 'allumee' : 'eteinte';
+		afficherLune();
+	});
+
+	// Le « ? » montre les zones cliquables et leurs noms.
+	const bouton = document.querySelector<HTMLButtonElement>('#plan')!;
+	bouton.addEventListener('click', () => {
+		const actif = document.querySelector('.piece')!.classList.toggle('plan');
+		bouton.setAttribute('aria-pressed', String(actif));
+	});
+</script>
+
+<style>
+	.piece {
+		position: relative;
+		height: 100dvh;
+		overflow-x: auto;
+		overflow-y: hidden;
+		display: flex;
+		background: var(--scene-mur);
+		/* Couleurs provisoires du croquis. */
+		--scene-mur: #ffffff;
+		--scene-sol: #e6e0d4;
+		--scene-trait: #2b2b33;
+		--scene-eclat: #ffd84d;
+		color: var(--scene-trait);
+	}
+
+	/* Écran en hauteur (téléphone) : la pièce garde sa hauteur et défile de côté. */
+	svg {
+		height: 100%;
+		width: auto;
+		flex: none;
+		margin: 0 auto;
+	}
+	/* Écran en largeur : la pièce entière tient dans la fenêtre. */
+	@media (orientation: landscape) {
+		svg {
+			width: 100%;
+			aspect-ratio: auto !important;
+		}
+	}
+
+	.papier {
+		fill: var(--scene-mur);
+	}
+
+	/* ----- jour / nuit ----- */
+	.voile {
+		fill: #141c4a;
+		mix-blend-mode: multiply;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 1.2s ease;
+	}
+	.piece[data-moment='nuit'] .voile {
+		opacity: 0.82;
+	}
+	.trou {
+		opacity: var(--force);
+		transition: opacity 0.5s ease;
+	}
+	.lueur,
+	.faisceau {
+		mix-blend-mode: screen;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.5s ease;
+	}
+	.piece[data-moment='nuit'] .lueur,
+	.piece[data-moment='nuit'] .faisceau {
+		opacity: 1;
+	}
+	/* La lampe allumée en plein jour : juste une lueur discrète. */
+	.piece[data-moment='jour'][data-lampe='allumee'] .lueur.interrupteur {
+		opacity: 0.5;
+	}
+	.piece[data-lampe='eteinte'] .interrupteur {
+		opacity: 0;
+	}
+	/* Les commandes du coin restent lisibles dans le noir. */
+	.piece[data-moment='nuit'] .coin {
+		color: #e8e6f0;
+	}
+
+	.objet {
+		cursor: pointer;
+		outline: none;
+	}
+	.zone {
+		transition: fill 0.2s;
+		fill: transparent;
+		stroke: none;
+	}
+	/* Sans calque, l'objet fait partie du décor : on surligne sa zone. */
+	.objet:hover .zone,
+	.objet:focus-visible .zone {
+		fill: var(--scene-eclat);
+		mix-blend-mode: multiply;
+	}
+	/* Avec un calque, c'est le dessin lui-même qui bouge. */
+	.objet.dessine {
+		transition: transform 0.25s ease;
+	}
+	.objet.dessine:hover,
+	.objet.dessine:focus-visible {
+		transform: scale(1.03) rotate(-0.6deg);
+	}
+	.objet.dessine:hover .zone {
+		fill: transparent;
+	}
+	.calque {
+		pointer-events: none;
+	}
+	.objet:focus-visible .zone {
+		stroke: var(--scene-trait);
+		stroke-width: 3;
+		stroke-dasharray: 8 8;
+	}
+
+	.nom {
+		display: none;
+		font: 600 30px var(--police);
+		text-anchor: middle;
+		dominant-baseline: middle;
+		fill: var(--scene-trait);
+		stroke: var(--scene-mur);
+		stroke-width: 6;
+		paint-order: stroke;
+		pointer-events: none;
+	}
+	.plan .nom {
+		display: block;
+	}
+	.plan .zone {
+		fill: color-mix(in srgb, var(--scene-eclat) 35%, transparent);
+		stroke: var(--scene-trait);
+		stroke-width: 2;
+		stroke-dasharray: 8 8;
+	}
+
+	.mot {
+		position: fixed;
+		left: 50%;
+		bottom: 2rem;
+		translate: -50% 0;
+		margin: 0;
+		padding: 0.5rem 1rem;
+		background: var(--scene-trait);
+		color: var(--scene-mur);
+		border-radius: 999px;
+		opacity: 0;
+		pointer-events: none;
+		transition: opacity 0.3s;
+		max-width: calc(100vw - 2rem);
+		text-align: center;
+	}
+	.mot:global(.visible) {
+		opacity: 1;
+	}
+
+	.coin {
+		position: fixed;
+		right: 1rem;
+		bottom: 1rem;
+		display: flex;
+		align-items: center;
+		gap: 0.75rem;
+		font-size: 0.85rem;
+		opacity: 0.45;
+	}
+	.coin:hover,
+	.coin:focus-within {
+		opacity: 1;
+	}
+	.coin button {
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: 1px solid currentColor;
+		border-radius: 50%;
+		width: 1.7rem;
+		height: 1.7rem;
+		cursor: pointer;
+	}
+	.coin button[aria-pressed='true'] {
+		background: var(--scene-eclat);
+	}
+
+	.invisible {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.objet.dessine {
+			transition: none;
+		}
+	}
+</style>

@@ -1,0 +1,111 @@
+/*
+ * Style provisoire, volontairement neutre : la DA n'est pas encore définie.
+ * Toute l'apparence part des variables ci-dessous : c'est ici qu'on la changera.
+ */
+:root {
+	color-scheme: light dark;
+	--fond: light-dark(#ffffff, #141414);
+	--texte: light-dark(#1a1a1a, #ececec);
+	--discret: light-dark(#6b6b6b, #9a9a9a);
+	--trait: light-dark(#e2e2e2, #2e2e2e);
+	--accent: light-dark(#1a1a1a, #ececec);
+	--police: system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--largeur: 60rem;
+	--largeur-texte: 40rem;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--fond);
+	color: var(--texte);
+	font-family: var(--police);
+	line-height: 1.6;
+}
+
+a {
+	color: inherit;
+}
+
+img {
+	max-width: 100%;
+	height: auto;
+	display: block;
+}
+
+h1,
+h2,
+h3 {
+	line-height: 1.2;
+}
+
+.page {
+	max-width: var(--largeur);
+	margin: 0 auto;
+	padding: 0 1.25rem 4rem;
+}
+
+.discret {
+	color: var(--discret);
+}
+
+.etiquette {
+	font-size: 0.75rem;
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+	color: var(--discret);
+}
+
+.grille {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+	gap: 1.5rem;
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.carte {
+	display: block;
+	border: 1px solid var(--trait);
+	padding: 1rem;
+	text-decoration: none;
+	height: 100%;
+}
+
+.carte:hover {
+	border-color: var(--texte);
+}
+
+.carte h3 {
+	margin: 0.25rem 0;
+}
+
+.carte p {
+	margin: 0;
+}
+
+.liste {
+	list-style: none;
+	padding: 0;
+	margin: 0;
+}
+
+.liste li {
+	padding: 0.9rem 0;
+	border-bottom: 1px solid var(--trait);
+}
+
+.prose {
+	max-width: var(--largeur-texte);
+}
+
+.vide {
+	color: var(--discret);
+	padding: 2rem 0;
+}

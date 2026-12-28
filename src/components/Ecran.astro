@@ -1,0 +1,397 @@
+---
+// L'écran de l'ordinateur, en grand par-dessus la pièce.
+// Le dessin vient de écran.psd (outils/psd_ecran.py) : un cadre, des onglets, des croix.
+// Chaque onglet affiche un contenu ; sa croix le ferme ; quand il n'y en a plus,
+// l'écran se ferme. La pastille rouge ferme tout d'un coup.
+import type { ImageMetadata } from 'astro';
+import dessin from '../scene/ecran.json';
+import { formaterDate, listerBillets, listerVideos } from '../lib/contenu';
+import { categories } from '../site';
+
+const images = import.meta.glob<{ default: ImageMetadata }>('../assets/ecran/*.png', {
+	eager: true
+});
+const image = (nom: string) => images[`../assets/ecran/${nom}.png`].default.src;
+
+// Ce que montre chaque onglet, de gauche à droite dans le dessin.
+const contenus = [
+	{ id: 'videos', nom: 'YouTube' },
+	{ id: 'blog', nom: 'Blog' }
+];
+const onglets = dessin.onglets.map((o, i) => ({ ...o, ...contenus[i] })).filter((o) => o.id);
+
+const videos = await listerVideos();
+const billets = await listerBillets();
+const vignette = (id: string) => `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+
+// Places en pourcentage du cadre, pour que tout suive la taille de l'écran.
+const { largeur: L, hauteur: H } = dessin;
+const pc = (v: number, total: number) => `${((v / total) * 100).toFixed(3)}%`;
+const place = (r: { x: number; y: number; l: number; h: number }, marge = 0) =>
+	`left:${pc(r.x - marge, L)};top:${pc(r.y - marge, H)};width:${pc(r.l + 2 * marge, L)};height:${pc(r.h + 2 * marge, H)}`;
+---
+
+<dialog class="ecran" id="ecran" aria-label="Écran de l'ordinateur">
+	<div class="moniteur" style={`aspect-ratio:${L}/${H}`}>
+		<div class="interieur">
+			{
+				onglets.map((o) => (
+					<section class="feuille" data-page={o.id} hidden>
+						{o.id === 'videos' && (
+							<>
+								<div class="lecteur" hidden>
+									<button type="button" class="retour">← toutes les vidéos</button>
+									<div class="cadre-video" />
+								</div>
+								<ul class="vignettes">
+									{videos.map((v) => (
+										<li>
+											<a
+												href={`https://www.youtube.com/watch?v=${v.data.id}`}
+												data-video={v.data.id}
+												aria-label={`Lire la vidéo : ${v.data.titre}`}
+											>
+												<img src={vignette(v.data.id)} alt="" loading="lazy" />
+												<span>{v.data.titre}</span>
+											</a>
+										</li>
+									))}
+								</ul>
+							</>
+						)}
+						{o.id === 'blog' &&
+							(billets.length === 0 ? (
+								<p class="vide">Pas encore de billets.</p>
+							) : (
+								<ul class="billets">
+									{billets.map((b) => (
+										<li>
+											<a href={`/blog/${b.id}`}>{b.data.titre}</a>
+											<small>
+												{categories[b.data.categorie]} · {formaterDate(b.data.date)}
+											</small>
+										</li>
+									))}
+								</ul>
+							))}
+					</section>
+				))
+			}
+		</div>
+
+		<img class="cadre" src={image('cadre')} alt="" />
+
+		{
+			onglets.map((o) => (
+				<div class="onglet" data-onglet={o.id}>
+					{/* Cache la pastille de couleur, peinte dans le cadre, quand l'onglet est fermé. */}
+					<span class="cache" style={place(o, 14)} />
+					<button
+						type="button"
+						class="choisir"
+						style={place(o)}
+						aria-label={`Onglet ${o.nom}`}
+						aria-pressed="false"
+					>
+						<img src={image(`onglet-${o.n}`)} alt="" />
+					</button>
+					{o.croix && (
+						<button
+							type="button"
+							class="fermer"
+							style={place(o.croix, 16)}
+							aria-label={`Fermer l'onglet ${o.nom}`}
+						>
+							<img src={image(`croix-${o.n}`)} alt="" />
+						</button>
+					)}
+				</div>
+			))
+		}
+		<button type="button" class="tout-fermer" aria-label="Fermer l'écran"></button>
+	</div>
+</dialog>
+
+<script>
+	const ecran = document.querySelector<HTMLDialogElement>('#ecran')!;
+	const onglets = [...ecran.querySelectorAll<HTMLElement>('.onglet')];
+	const pages = [...ecran.querySelectorAll<HTMLElement>('.feuille')];
+	const lecteur = ecran.querySelector<HTMLElement>('.lecteur');
+	const grille = ecran.querySelector<HTMLElement>('.vignettes');
+
+	const arreterVideo = () => {
+		if (!lecteur) return;
+		lecteur.querySelector('.cadre-video')!.replaceChildren();
+		lecteur.hidden = true;
+		if (grille) grille.hidden = false;
+	};
+
+	const montrer = (id: string | undefined) => {
+		arreterVideo();
+		for (const p of pages) p.hidden = p.dataset.page !== id;
+		for (const o of onglets) {
+			const actif = o.dataset.onglet === id;
+			o.classList.toggle('actif', actif);
+			o.querySelector('.choisir')!.setAttribute('aria-pressed', String(actif));
+		}
+	};
+
+	const ouverts = () => onglets.filter((o) => !o.classList.contains('ferme'));
+
+	// Ouvrir l'écran remet tous les onglets en place.
+	const ouvrir = () => {
+		for (const o of onglets) o.classList.remove('ferme');
+		montrer(onglets[0]?.dataset.onglet);
+		ecran.showModal();
+	};
+	ecran.addEventListener('close', arreterVideo);
+
+	for (const o of onglets) {
+		o.querySelector('.choisir')!.addEventListener('click', () => montrer(o.dataset.onglet));
+		o.querySelector('.fermer')?.addEventListener('click', () => {
+			const etaitActif = o.classList.contains('actif');
+			o.classList.add('ferme');
+			const restants = ouverts();
+			if (restants.length === 0) ecran.close();
+			else if (etaitActif) montrer(restants[0].dataset.onglet);
+		});
+	}
+	ecran.querySelector('.tout-fermer')!.addEventListener('click', () => ecran.close());
+	// Un clic à côté du moniteur ferme aussi.
+	ecran.addEventListener('click', (e) => {
+		if (e.target === ecran) ecran.close();
+	});
+
+	// Une vignette lit la vidéo dans l'écran ; Cmd/Ctrl-clic l'ouvre sur YouTube.
+	for (const lien of ecran.querySelectorAll<HTMLAnchorElement>('[data-video]')) {
+		lien.addEventListener('click', (e) => {
+			if (e.metaKey || e.ctrlKey || e.shiftKey || !lecteur) return;
+			e.preventDefault();
+			const cadre = document.createElement('iframe');
+			cadre.src = `https://www.youtube-nocookie.com/embed/${lien.dataset.video}?autoplay=1&rel=0`;
+			cadre.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+			cadre.title = lien.getAttribute('aria-label') ?? 'Vidéo';
+			lecteur.querySelector('.cadre-video')!.replaceChildren(cadre);
+			lecteur.hidden = false;
+			if (grille) grille.hidden = true;
+		});
+	}
+	ecran.querySelector('.retour')?.addEventListener('click', arreterVideo);
+
+	// Dans la pièce, l'objet marqué data-action="ecran" ouvre l'écran.
+	for (const el of document.querySelectorAll<SVGGElement>('[data-action="ecran"]')) {
+		el.addEventListener('click', ouvrir);
+		el.addEventListener('keydown', (e) => {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				ouvrir();
+			}
+		});
+	}
+</script>
+
+<style>
+	.ecran {
+		/* Couleurs relevées sur le dessin. */
+		--barre: #c5c3dc;
+		--papier: #cdbd9d;
+		--encre: #2b2530;
+		border: 0;
+		padding: 0;
+		background: none;
+		max-width: none;
+		max-height: none;
+		width: 100vw;
+		height: 100dvh;
+		overflow: hidden;
+		color: var(--encre);
+	}
+	.ecran[open] {
+		display: grid;
+		place-items: center;
+	}
+	.ecran::backdrop {
+		background: rgb(20 16 28 / 0.72);
+	}
+
+	.moniteur {
+		position: relative;
+		/* Le plus grand possible sans dépasser de la fenêtre. */
+		width: min(96vw, calc(96dvh * 2297 / 1618));
+		container-type: inline-size;
+	}
+	.cadre {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		pointer-events: none;
+	}
+
+	/* La surface de l'écran, sous le cadre dessiné. */
+	.interieur {
+		position: absolute;
+		left: 2.6%;
+		top: 2.5%;
+		width: 94.2%;
+		height: 92.3%;
+		padding: 10.4% 2.2% 1.5%;
+		background: var(--papier);
+		overflow: hidden;
+		font-size: 1.45cqw;
+	}
+	.feuille {
+		height: 100%;
+		overflow-y: auto;
+	}
+
+	.vignettes {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(21cqw, 1fr));
+		gap: 1.6cqw;
+	}
+	.vignettes a {
+		display: block;
+		color: inherit;
+		text-decoration: none;
+	}
+	.vignettes img {
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		object-fit: cover;
+		border: 0.2cqw solid var(--encre);
+		border-radius: 0.8cqw;
+	}
+	.vignettes span {
+		display: block;
+		margin-top: 0.4cqw;
+		line-height: 1.3;
+	}
+	.vignettes a:hover img,
+	.vignettes a:focus-visible img {
+		outline: 0.35cqw solid var(--encre);
+	}
+
+	.lecteur {
+		height: 100%;
+		display: flex;
+		flex-direction: column;
+		gap: 0.8cqw;
+	}
+	.lecteur[hidden] {
+		display: none;
+	}
+	.retour {
+		align-self: start;
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: 0;
+		padding: 0;
+		cursor: pointer;
+		text-decoration: underline;
+	}
+	.cadre-video {
+		flex: 1;
+		min-height: 0;
+	}
+	.cadre-video :global(iframe) {
+		width: 100%;
+		height: 100%;
+		border: 0;
+		border-radius: 0.8cqw;
+	}
+
+	.billets {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: grid;
+		gap: 1.2cqw;
+	}
+	.billets a {
+		font-size: 1.3em;
+		color: inherit;
+	}
+	.billets small {
+		display: block;
+		opacity: 0.7;
+	}
+	.vide {
+		opacity: 0.7;
+	}
+
+	/* ----- onglets et croix, posés sur le cadre ----- */
+	.onglet button {
+		position: absolute;
+		padding: 0;
+		border: 0;
+		background: none;
+		cursor: pointer;
+	}
+	.onglet img {
+		width: 100%;
+		height: 100%;
+		max-width: none;
+		display: block;
+	}
+	.fermer {
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+	}
+	.fermer img {
+		width: 46%;
+		height: 50%;
+		transition: scale 0.15s;
+	}
+	.fermer:hover img,
+	.fermer:focus-visible img {
+		scale: 1.5;
+	}
+	.onglet:not(.actif) .choisir,
+	.onglet:not(.actif) .fermer {
+		opacity: 0.5;
+	}
+	.onglet:not(.actif) .choisir:hover,
+	.onglet:not(.actif) .fermer:hover {
+		opacity: 0.85;
+	}
+	.cache {
+		position: absolute;
+		border-radius: 50%;
+		background: var(--barre);
+		filter: blur(0.25cqw);
+		opacity: 0;
+		transition: opacity 0.2s;
+		pointer-events: none;
+	}
+	.onglet.ferme .cache {
+		opacity: 1;
+	}
+	.onglet.ferme button {
+		display: none;
+	}
+
+	/* La pastille rouge de la barre : ferme l'écran. */
+	.tout-fermer {
+		position: absolute;
+		left: 3.3%;
+		top: 3.9%;
+		width: 2.6%;
+		aspect-ratio: 1;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: none;
+		cursor: pointer;
+	}
+	.tout-fermer:hover,
+	.tout-fermer:focus-visible {
+		outline: 0.25cqw solid var(--encre);
+	}
+</style>

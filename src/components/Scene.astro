@@ -1,0 +1,161 @@
+---
+// Une scène : un dessin plein cadre (le personnage dans une situation).
+// Des zones du dessin sont cliquables et mènent à une page ou à une autre scène.
+// Un panneau propre peut être posé sur le dessin pour porter du contenu (lecture, musique).
+import type { ImageMetadata } from 'astro';
+import Base from '../layouts/Base.astro';
+
+type Rectangle = [number, number, number, number];
+
+interface Props {
+	titre: string;
+	dessin: ImageMetadata;
+	/** Couleur de fond du dessin, pour prolonger la scène autour. */
+	fond: string;
+	/** Zones cliquables, en % du dessin : [gauche, haut, largeur, hauteur]. */
+	liens?: { nom: string; vers: string; zone: Rectangle }[];
+	/** Où poser un panneau de contenu, en % du dessin. Sans lui, le dessin est seul. */
+	panneau?: Rectangle;
+	/** D'où l'on vient : le lien de sortie de la scène. */
+	retour?: { nom: string; vers: string };
+}
+const { titre, dessin, fond, liens = [], panneau, retour = { nom: 'chambre', vers: '/' } } = Astro.props;
+const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;height:${h}%`;
+---
+
+<Base immersif titre={titre}>
+	<main class="scene" style={`--scene-fond: ${fond}`}>
+		<div class="planche" style={`aspect-ratio: ${dessin.width} / ${dessin.height}`}>
+			<img class="dessin" src={dessin.src} alt="" />
+			{liens.map((l) => <a class="zone" href={l.vers} aria-label={l.nom} title={l.nom} style={place(l.zone)} />)}
+			{
+				panneau ? (
+					<section class="panneau" style={place(panneau)}>
+						<div class="contenu">
+							<h1>{titre}</h1>
+							<slot />
+						</div>
+					</section>
+				) : (
+					<h1 class="invisible">{titre}</h1>
+				)
+			}
+		</div>
+		<nav class="coin" aria-label="Sortir de la scène">
+			<a href={retour.vers} id="sortie">← {retour.nom}</a>
+			<a href="/plan">plan</a>
+		</nav>
+	</main>
+</Base>
+
+<script>
+	// Échap ramène d'où l'on vient, comme pour fermer l'écran de l'ordinateur.
+	const sortie = document.querySelector<HTMLAnchorElement>('#sortie');
+	document.addEventListener('keydown', (e) => {
+		if (e.key === 'Escape' && sortie) location.href = sortie.href;
+	});
+</script>
+
+<style>
+	.scene {
+		--encre: #2b2530;
+		--papier: #fbf8f1;
+		position: relative;
+		min-height: 100dvh;
+		display: grid;
+		place-items: center;
+		background: var(--scene-fond);
+		color: var(--encre);
+	}
+
+	.planche {
+		position: relative;
+		/* Le dessin entier, le plus grand possible dans la fenêtre. */
+		width: min(100vw, calc(100dvh * 2360 / 1640));
+		container-type: inline-size;
+	}
+	.dessin {
+		display: block;
+		width: 100%;
+		height: 100%;
+		max-width: none;
+	}
+
+	.zone {
+		position: absolute;
+		border-radius: 30%;
+	}
+	.zone:focus-visible {
+		outline: 3px solid var(--encre);
+	}
+
+	.panneau {
+		position: absolute;
+		font-size: clamp(0.8rem, 1.25cqw, 1.15rem);
+		line-height: 1.55;
+		background: var(--papier);
+		border: 0.18cqw solid var(--encre);
+		border-radius: 1.6cqw;
+	}
+	.contenu {
+		position: absolute;
+		inset: 0;
+		padding: 6% 8%;
+		overflow-y: auto;
+	}
+	.panneau h1 {
+		margin: 0 0 0.6em;
+		font-size: 1.5em;
+	}
+
+	.invisible {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
+
+	.coin {
+		position: fixed;
+		right: 1rem;
+		bottom: 0.8rem;
+		display: flex;
+		gap: 1rem;
+		font-size: 0.95rem;
+	}
+	.coin a {
+		color: inherit;
+	}
+
+	/* Téléphone tenu en hauteur : le dessin en haut, le panneau en dessous. */
+	@media (orientation: portrait) {
+		.planche:has(.panneau) {
+			aspect-ratio: auto !important;
+			container-type: normal;
+			align-self: start;
+		}
+		.planche:has(.panneau) .dessin {
+			height: 46dvh;
+			object-fit: cover;
+			object-position: 38% 40%;
+		}
+		.planche:has(.panneau) .zone {
+			display: none;
+		}
+		.panneau {
+			position: relative;
+			inset: auto !important;
+			width: auto !important;
+			height: auto !important;
+			margin: -1.5rem 0.6rem 3.5rem;
+			min-height: 50dvh;
+			font-size: 1rem;
+		}
+		.panneau .contenu {
+			position: relative;
+			inset: auto;
+			padding: 1.5rem;
+		}
+	}
+</style>

@@ -1,0 +1,46 @@
+---
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { typesProjet } from '../../site';
+import { listerProjets } from '../../lib/contenu';
+
+export async function getStaticPaths() {
+	const projets = await listerProjets();
+	return projets.map((projet) => ({ params: { id: projet.id }, props: { projet } }));
+}
+
+const { projet } = Astro.props;
+const { Content } = await render(projet);
+const { titre, resume, type, lien, lienTexte, galerie } = projet.data;
+---
+
+<Base titre={titre} description={resume}>
+	<p><a class="discret" href="/projets">← Projets</a></p>
+	<span class="etiquette">{typesProjet[type]}</span>
+	<h1>{titre}</h1>
+	<p class="prose">{resume}</p>
+	{
+		lien && (
+			<p>
+				<a href={lien}>{lienTexte ?? 'Voir le projet'}</a>
+			</p>
+		)
+	}
+
+	<div class="prose">
+		<Content />
+	</div>
+
+	{
+		galerie.length > 0 && (
+			<ul class="grille">
+				{galerie.map((image) => (
+					<li>
+						<Image src={image} alt="" width={640} />
+					</li>
+				))}
+			</ul>
+		)
+	}
+</Base>

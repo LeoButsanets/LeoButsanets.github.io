@@ -1,0 +1,10 @@
+---
+import Base from '../layouts/Base.astro';
+// Le texte se modifie dans src/content/pages/a-propos.md.
+import { Content, frontmatter } from '../content/pages/a-propos.md';
+---
+
+<Base titre={frontmatter.titre}>
+	<h1>{frontmatter.titre}</h1>
+	<Content />
+</Base>

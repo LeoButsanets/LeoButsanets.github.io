@@ -1,0 +1,58 @@
+---
+import Base from '../layouts/Base.astro';
+import { categories, site, typesProjet } from '../site';
+import { formaterDate, listerBillets, listerProjets } from '../lib/contenu';
+
+const projets = await listerProjets();
+const billets = (await listerBillets()).slice(0, 3);
+---
+
+<Base titre="Plan">
+	<h1>Plan de l'appartement</h1>
+	<p class="prose">Tout ce qu'on peut trouver ici, sans chercher. <a href="/">Retour dans la chambre</a></p>
+
+	<section>
+		<h2>Projets</h2>
+		<ul class="grille">
+			{
+				projets.map((p) => (
+					<li>
+						<a class="carte" href={`/projets/${p.id}`}>
+							<span class="etiquette">{typesProjet[p.data.type]}</span>
+							<h3>{p.data.titre}</h3>
+							<p class="discret">{p.data.resume}</p>
+						</a>
+					</li>
+				))
+			}
+		</ul>
+	</section>
+
+	{
+		billets.length > 0 && (
+			<section>
+				<h2>Derniers billets</h2>
+				<ul class="liste">
+					{billets.map((b) => (
+						<li>
+							<a href={`/blog/${b.id}`}>{b.data.titre}</a>
+							<span class="discret">
+								{' '}
+								· {categories[b.data.categorie]} · {formaterDate(b.data.date)}
+							</span>
+						</li>
+					))}
+				</ul>
+				<p>
+					<a href="/blog">Tous les billets</a>
+				</p>
+			</section>
+		)
+	}
+</Base>
+
+<style>
+	section {
+		margin-top: 3rem;
+	}
+</style>

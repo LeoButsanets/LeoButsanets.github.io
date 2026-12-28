@@ -1,0 +1,38 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../layouts/Base.astro';
+import { listerDessins } from '../lib/contenu';
+
+const dessins = listerDessins();
+---
+
+<Base titre="Dessins">
+	<h1>Dessins</h1>
+	{
+		dessins.length === 0 ? (
+			<p class="vide">Pas encore de dessins ici.</p>
+		) : (
+			<ul class="grille">
+				{dessins.map((d) => (
+					<li>
+						<figure>
+							<Image src={d.image} alt={d.titre} width={640} />
+							{d.titre && <figcaption class="discret">{d.titre}</figcaption>}
+						</figure>
+					</li>
+				))}
+			</ul>
+		)
+	}
+</Base>
+
+<style>
+	figure {
+		margin: 0;
+	}
+
+	figcaption {
+		font-size: 0.85rem;
+		margin-top: 0.4rem;
+	}
+</style>

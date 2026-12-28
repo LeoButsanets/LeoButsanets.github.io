@@ -1,0 +1,98 @@
+---
+import '../styles/base.css';
+import { navigation, site } from '../site';
+
+interface Props {
+	titre?: string;
+	description?: string;
+	/** Page plein écran, sans en-tête ni pied de page (les pièces). */
+	immersif?: boolean;
+}
+
+const { titre, description = site.description, immersif = false } = Astro.props;
+const titrePage = titre ? `${titre} · ${site.nom}` : site.nom;
+const chemin = Astro.url.pathname;
+const actif = (href: string) => chemin === href || chemin.startsWith(href + '/');
+---
+
+<!doctype html>
+<html lang="fr">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="description" content={description} />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<title>{titrePage}</title>
+	</head>
+	<body>
+		{
+			immersif ? (
+				<slot />
+			) : (
+				<div class="page">
+					<header>
+						<a class="nom" href="/">{site.nom}</a>
+						<nav aria-label="Sections">
+							{
+								navigation.map((n) => (
+									<a href={n.href} aria-current={actif(n.href) ? 'page' : undefined}>
+										{n.label}
+									</a>
+								))
+							}
+						</nav>
+					</header>
+
+					<main>
+						<slot />
+					</main>
+
+					<footer class="discret">
+						<a href={site.youtube}>YouTube</a>
+					</footer>
+				</div>
+			)
+		}
+	</body>
+</html>
+
+<style>
+	header {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.5rem 1.5rem;
+		padding: 1.5rem 0;
+		margin-bottom: 2rem;
+		border-bottom: 1px solid var(--trait);
+	}
+
+	.nom {
+		font-weight: 700;
+		text-decoration: none;
+	}
+
+	nav {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 1.25rem;
+	}
+
+	nav a {
+		text-decoration: none;
+		color: var(--discret);
+	}
+
+	nav a:hover,
+	nav a[aria-current='page'] {
+		color: var(--texte);
+	}
+
+	footer {
+		margin-top: 4rem;
+		padding-top: 1.5rem;
+		border-top: 1px solid var(--trait);
+		font-size: 0.9rem;
+	}
+</style>

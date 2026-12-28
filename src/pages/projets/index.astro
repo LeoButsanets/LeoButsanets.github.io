@@ -1,0 +1,26 @@
+---
+import { Image } from 'astro:assets';
+import Base from '../../layouts/Base.astro';
+import { typesProjet } from '../../site';
+import { listerProjets } from '../../lib/contenu';
+
+const projets = await listerProjets();
+---
+
+<Base titre="Projets">
+	<h1>Projets</h1>
+	<ul class="grille">
+		{
+			projets.map((p) => (
+				<li>
+					<a class="carte" href={`/projets/${p.id}`}>
+						{p.data.couverture && <Image src={p.data.couverture} alt="" width={480} />}
+						<span class="etiquette">{typesProjet[p.data.type]}</span>
+						<h3>{p.data.titre}</h3>
+						<p class="discret">{p.data.resume}</p>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+</Base>

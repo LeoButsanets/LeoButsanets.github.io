@@ -1,0 +1,29 @@
+---
+import Base from '../../layouts/Base.astro';
+import { categories } from '../../site';
+import { formaterDate, listerBillets } from '../../lib/contenu';
+
+const billets = await listerBillets();
+---
+
+<Base titre="Blog">
+	<h1>Blog</h1>
+	{
+		billets.length === 0 ? (
+			<p class="vide">Pas encore de billets.</p>
+		) : (
+			<ul class="liste">
+				{billets.map((b) => (
+					<li>
+						<a href={`/blog/${b.id}`}>{b.data.titre}</a>
+						{b.data.brouillon && <span class="etiquette"> · brouillon</span>}
+						<div class="discret">
+							{categories[b.data.categorie]}
+							{b.data.oeuvre && ` · ${b.data.oeuvre}`} · {formaterDate(b.data.date)}
+						</div>
+					</li>
+				))}
+			</ul>
+		)
+	}
+</Base>

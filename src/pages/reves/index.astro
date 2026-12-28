@@ -1,0 +1,12 @@
+---
+// Le lit mène ici : le personnage dort. Un clic sur lui ouvre le carnet de rêves.
+import Scene from '../../components/Scene.astro';
+import dessin from '../../assets/scenes/reves.jpg';
+---
+
+<Scene
+	titre="Rêves"
+	dessin={dessin}
+	fond="#bbaee7"
+	liens={[{ nom: 'Lire ses rêves', vers: '/reves/carnet', zone: [32, 21, 25, 40] }]}
+/>

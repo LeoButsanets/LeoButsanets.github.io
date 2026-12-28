@@ -1,0 +1,31 @@
+---
+import { Image } from 'astro:assets';
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { categories } from '../../site';
+import { formaterDate, listerBillets } from '../../lib/contenu';
+
+export async function getStaticPaths() {
+	const billets = await listerBillets();
+	return billets.map((billet) => ({ params: { id: billet.id }, props: { billet } }));
+}
+
+const { billet } = Astro.props;
+const { Content } = await render(billet);
+const { titre, date, categorie, oeuvre, couverture, brouillon } = billet.data;
+---
+
+<Base titre={titre}>
+	<p><a class="discret" href="/blog">← Blog</a></p>
+	<article class="prose">
+		<span class="etiquette">
+			{categories[categorie]}
+			{oeuvre && ` · ${oeuvre}`}
+			{brouillon && ' · brouillon'}
+		</span>
+		<h1>{titre}</h1>
+		<p class="discret">{formaterDate(date)}</p>
+		{couverture && <Image src={couverture} alt="" width={800} />}
+		<Content />
+	</article>
+</Base>

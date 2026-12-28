@@ -1,0 +1,145 @@
+---
+import Base from '../layouts/Base.astro';
+import { site } from '../site';
+import { formaterDate, listerVideos } from '../lib/contenu';
+
+const videos = await listerVideos();
+const image = (id: string, nom: string) => `https://i.ytimg.com/vi/${id}/${nom}.jpg`;
+---
+
+<Base titre="Vidéos">
+	<h1>Vidéos</h1>
+	<p><a href={site.youtube}>Ma chaîne YouTube</a></p>
+	{
+		videos.length === 0 ? (
+			<p class="vide">Pas encore de vidéos mises en avant ici.</p>
+		) : (
+			<ul class="grille">
+				{videos.map((v) => (
+					<li>
+						{/*
+						  Sans JavaScript, la vignette est un simple lien vers YouTube.
+						  Avec, le survol fait défiler des images de la vidéo et le clic
+						  la lit sur place. Le lecteur YouTube n'est chargé qu'au clic.
+						*/}
+						<a
+							class="vignette"
+							href={`https://www.youtube.com/watch?v=${v.data.id}`}
+							data-video={v.data.id}
+							aria-label={`Lire la vidéo : ${v.data.titre}`}
+						>
+							<img src={image(v.data.id, 'hqdefault')} alt="" loading="lazy" />
+							<span class="lecture" aria-hidden="true">▶</span>
+						</a>
+						<h3>{v.data.titre}</h3>
+						<p class="discret">{formaterDate(v.data.date)}</p>
+					</li>
+				))}
+			</ul>
+		)
+	}
+</Base>
+
+<script>
+	// YouTube fournit trois images extraites de chaque vidéo (début, milieu, fin).
+	const IMAGES = ['hq1', 'hq2', 'hq3'];
+	const INTERVALLE = 700;
+
+	for (const vignette of document.querySelectorAll<HTMLAnchorElement>('a.vignette')) {
+		const id = vignette.dataset.video!;
+		const img = vignette.querySelector('img')!;
+		const affiche = img.src;
+		const sources = IMAGES.map((nom) => `https://i.ytimg.com/vi/${id}/${nom}.jpg`);
+		let minuteur: ReturnType<typeof setInterval> | undefined;
+
+		const demarrer = () => {
+			if (minuteur) return;
+			// Précharge les images pour que le défilement soit fluide.
+			for (const src of sources) new Image().src = src;
+			let i = 0;
+			img.src = sources[0];
+			minuteur = setInterval(() => {
+				i = (i + 1) % sources.length;
+				img.src = sources[i];
+			}, INTERVALLE);
+		};
+
+		const arreter = () => {
+			clearInterval(minuteur);
+			minuteur = undefined;
+			img.src = affiche;
+		};
+
+		vignette.addEventListener('mouseenter', demarrer);
+		vignette.addEventListener('mouseleave', arreter);
+		vignette.addEventListener('focus', demarrer);
+		vignette.addEventListener('blur', arreter);
+
+		vignette.addEventListener('click', (e) => {
+			// Clic molette ou Cmd/Ctrl+clic : on laisse ouvrir YouTube dans un nouvel onglet.
+			if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+			e.preventDefault();
+			clearInterval(minuteur);
+
+			const lecteur = document.createElement('iframe');
+			lecteur.className = 'lecteur';
+			// youtube-nocookie : le lecteur sans les cookies de suivi de YouTube.
+			lecteur.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+			lecteur.title = vignette.getAttribute('aria-label') ?? 'Vidéo';
+			lecteur.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+			lecteur.allowFullscreen = true;
+			vignette.replaceWith(lecteur);
+		});
+	}
+</script>
+
+<style>
+	.grille {
+		grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+	}
+
+	.vignette,
+	:global(iframe.lecteur) {
+		display: block;
+		position: relative;
+		width: 100%;
+		aspect-ratio: 16 / 9;
+		overflow: hidden;
+		background: #000;
+		border: none;
+	}
+
+	/* Les images YouTube sont en 4:3 avec des bandes noires : on recadre en 16:9. */
+	.vignette img {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.lecture {
+		position: absolute;
+		inset: 0;
+		display: grid;
+		place-items: center;
+		font-size: 2rem;
+		color: #fff;
+		text-shadow: 0 0 12px rgb(0 0 0 / 0.6);
+		opacity: 0.85;
+		transition: opacity 0.15s;
+	}
+
+	.vignette:hover .lecture,
+	.vignette:focus-visible .lecture {
+		opacity: 0;
+	}
+
+	h3 {
+		margin: 0.6rem 0 0;
+		font-size: 1rem;
+	}
+
+	p.discret {
+		margin: 0;
+		font-size: 0.85rem;
+	}
+</style>
