@@ -26,17 +26,40 @@ from psd_tools import PSDImage
 
 # Nom de calque dans le PSD -> nom de l'objet sur le site.
 NOMS = {
-    "Lit 2": "lit",
     "Couleur Lit": "lit",
-    "Table De Chevet 2": "chevet",
-    "Calque 21": "lampe",
-    "Calque 30": "fenetre",
-    "Calque 31": "fenetre",
-    "Calque 26": "clavier",
-    "Clavier Souris": "clavier",
-    "Calque 14": "chaise",
-    "Calque 24": "chaise",
+    "Lit": "lit",
+    "Table Chevet Couleur": "chevet",
+    "Table Chevet": "chevet",
+    # Lampe de chevet : son calque de trait s'appelle « Lampe » suivi d'une espace,
+    # ce qui le distingue de la lampe du guéridon (« Lampe » tout court).
+    "Lampe Col": "lampe-chevet",
+    "Lampe ": "lampe-chevet",
+    "Calque 25": "bureau",
+    "Calque 24": "bureau",
+    "Table Chevet 2 Color": "gueridon",
+    "Table De Chevet 2": "gueridon",
+    "Lampe 2 Color": "lampe",
+    "Lampe": "lampe",
+    "Calque 31": "cadre",
+    "Calque 30": "cadre",
+    "Calque 34": "cadre",
+    "Calque 33": "cadre",
+    "Ordi Coloré": "ordinateur",
+    "Ordi i": "ordinateur",
+    "Clavier Color": "clavier",
+    "Clavier": "clavier",
+    "Livre Color": "livre",
+    "Livre": "livre",
+    "Fenetre": "fenetre",
+    "Chaise Bureau Couleurs": "chaise",
+    "Chaise Bureau": "chaise",
+    "Couleur Casque": "casque",
+    "Casque": "casque",
 }
+
+# Les mesures écrites pour le site sont ramenées à cette largeur, quelle que soit
+# la taille de la toile : agrandir la toile rend le dessin plus net sans rien décaler.
+LARGEUR_REFERENCE = 2360
 
 RACINE = Path(__file__).resolve().parent.parent
 
@@ -52,6 +75,41 @@ def recouvrement(a, b):
     inter = ix * iy
     aire = lambda r: (r[2] - r[0]) * (r[3] - r[1])
     return inter / (aire(a) + aire(b) - inter) if inter else 0.0
+
+
+def boite_utile(alpha):
+    """La boîte du dessin sans les petites traces isolées (un coup de crayon perdu loin de l'objet)."""
+    pas = 16
+    l, h = max(1, alpha.width // pas), max(1, alpha.height // pas)
+    grille = alpha.point(lambda v: 255 if v > 32 else 0).resize((l, h), Image.BOX).load()
+    vu, taches = set(), []
+    for y in range(h):
+        for x in range(l):
+            if grille[x, y] == 0 or (x, y) in vu:
+                continue
+            pile, cases = [(x, y)], []
+            vu.add((x, y))
+            while pile:
+                cx, cy = pile.pop()
+                cases.append((cx, cy))
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        v = (cx + dx, cy + dy)
+                        if 0 <= v[0] < l and 0 <= v[1] < h and v not in vu and grille[v] > 0:
+                            vu.add(v)
+                            pile.append(v)
+            taches.append(cases)
+    if not taches:
+        return alpha.getbbox()
+    seuil = max(len(t) for t in taches) * 0.03
+    gardees = [c for t in taches if len(t) >= seuil for c in t]
+    x0 = min(c[0] for c in gardees) * pas
+    y0 = min(c[1] for c in gardees) * pas
+    x1 = min(alpha.width, (max(c[0] for c in gardees) + 1) * pas)
+    y1 = min(alpha.height, (max(c[1] for c in gardees) + 1) * pas)
+    # On resserre au pixel près à l'intérieur de cette zone.
+    b = alpha.crop((x0, y0, x1, y1)).getbbox()
+    return (x0 + b[0], y0 + b[1], x0 + b[2], y0 + b[3])
 
 
 def main(chemin_psd, piece):
@@ -70,20 +128,31 @@ def main(chemin_psd, piece):
             continue
         image = Image.new("RGBA", (L, H), (0, 0, 0, 0))
         image.paste(brut.convert("RGBA"), (calque.left, calque.top))
-        boite = image.getchannel("A").getbbox()
-        if boite is None:
+        if image.getchannel("A").getbbox() is None:
             continue
+        boite = boite_utile(image.getchannel("A"))
         opaque = sum(image.getchannel("A").histogram()[128:]) / (L * H)
-        if boite == (0, 0, L, H) and opaque > 0.9:
-            fond = image
+        if opaque > 0.9:
+            # Presque toute la page est couverte : c'est le fond (posé sur du blanc
+            # au cas où il ne va pas tout à fait jusqu'aux bords).
+            fond = Image.new("RGBA", (L, H), (255, 255, 255, 255))
+            fond.alpha_composite(image)
             continue
-        if groupes and recouvrement(groupes[-1]["boite"], boite) > 0.5:
-            g = groupes[-1]
-            g["image"].alpha_composite(image)
-            g["boite"] = g["image"].getchannel("A").getbbox()
-            g["noms"].append(calque.name.strip())
+        nom = calque.name.strip()
+        ident = NOMS.get(calque.name, NOMS.get(nom))
+        dernier = groupes[-1] if groupes else None
+        # Même objet que le calque précédent : même nom dans NOMS, ou, faute de nom,
+        # deux calques qui se superposent (le trait et sa couleur).
+        if dernier and (
+            (ident and dernier["ident"] == ident)
+            or ((ident is None or dernier["ident"] is None) and recouvrement(dernier["boite"], boite) > 0.5)
+        ):
+            dernier["image"].alpha_composite(image)
+            dernier["boite"] = boite_utile(dernier["image"].getchannel("A"))
+            dernier["noms"].append(nom)
+            dernier["ident"] = dernier["ident"] or ident
         else:
-            groupes.append({"noms": [calque.name.strip()], "boite": boite, "image": image})
+            groupes.append({"noms": [nom], "ident": ident, "boite": boite, "image": image})
 
     if fond is None:
         fond = Image.new("RGBA", (L, H), (255, 255, 255, 255))
@@ -91,9 +160,11 @@ def main(chemin_psd, piece):
     # Couleur moyenne du fond : elle remplit les bords quand l'écran est plus large.
     couleur = "#%02x%02x%02x" % fond.convert("RGB").resize((1, 1)).getpixel((0, 0))
 
+    k = L / LARGEUR_REFERENCE
+    u = lambda v: round(v / k, 1)
     calques, vus = [], set()
     for n, g in enumerate(groupes, 1):
-        ident = next((NOMS[x] for x in g["noms"] if x in NOMS), None)
+        ident = g["ident"]
         if ident is None:
             vrai = next((x for x in g["noms"] if not re.fullmatch(r"Calque \d+", x)), None)
             ident = slug(vrai) if vrai else f"objet-{n}"
@@ -102,14 +173,14 @@ def main(chemin_psd, piece):
         vus.add(ident)
         x0, y0, x1, y1 = g["boite"]
         g["image"].crop(g["boite"]).save(dossier / f"{ident}.png", optimize=True)
-        calques.append({"id": ident, "x": x0, "y": y0, "l": x1 - x0, "h": y1 - y0})
+        calques.append({"id": ident, "x": u(x0), "y": u(y0), "l": u(x1 - x0), "h": u(y1 - y0)})
         marque = "  <- à nommer" if ident.startswith("objet-") else ""
         print(f"{ident:12} {g['noms']}{marque}")
 
     sortie = RACINE / "src" / "scene" / f"{piece}.calques.json"
     sortie.write_text(
         json.dumps(
-            {"largeur": L, "hauteur": H, "couleurFond": couleur, "calques": calques},
+            {"largeur": u(L), "hauteur": u(H), "couleurFond": couleur, "calques": calques},
             indent="\t",
         )
         + "\n"

@@ -10,6 +10,13 @@ type Rectangle = [number, number, number, number];
 interface Props {
 	titre: string;
 	dessin: ImageMetadata;
+	/** Pour animer : les dessins suivants, de la même taille que `dessin`.
+	 *  Ils défilent en aller-retour (1, 2, 3, 2, 1…). */
+	suite?: ImageMetadata[];
+	/** Vitesse de l'animation, en dessins par seconde. */
+	cadence?: number;
+	/** Vrai : les dessins se fondent l'un dans l'autre au lieu de sauter. */
+	fondu?: boolean;
 	/** Couleur de fond du dessin, pour prolonger la scène autour. */
 	fond: string;
 	/** Zones cliquables, en % du dessin : [gauche, haut, largeur, hauteur]. */
@@ -19,14 +26,19 @@ interface Props {
 	/** D'où l'on vient : le lien de sortie de la scène. */
 	retour?: { nom: string; vers: string };
 }
-const { titre, dessin, fond, liens = [], panneau, retour = { nom: 'chambre', vers: '/' } } = Astro.props;
+const { titre, dessin, suite = [], cadence = 5, fondu = false, fond, liens = [], panneau, retour = { nom: 'chambre', vers: '/' } } = Astro.props;
 const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;height:${h}%`;
 ---
 
 <Base immersif titre={titre}>
 	<main class="scene" style={`--scene-fond: ${fond}`}>
-		<div class="planche" style={`aspect-ratio: ${dessin.width} / ${dessin.height}`}>
+		<div
+			class:list={['planche', { fondu }]}
+			style={`aspect-ratio: ${dessin.width} / ${dessin.height}; --proportion: ${dessin.width / dessin.height}; --pas: ${1 / cadence}s`}
+			data-cadence={suite.length ? cadence : undefined}
+		>
 			<img class="dessin" src={dessin.src} alt="" />
+			{suite.map((image) => <img class="dessin suivant" src={image.src} alt="" />)}
 			{liens.map((l) => <a class="zone" href={l.vers} aria-label={l.nom} title={l.nom} style={place(l.zone)} />)}
 			{
 				panneau ? (
@@ -54,6 +66,25 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 	document.addEventListener('keydown', (e) => {
 		if (e.key === 'Escape' && sortie) location.href = sortie.href;
 	});
+
+	// Animation dessin par dessin : on montre les dessins l'un après l'autre, en aller-retour.
+	const planche = document.querySelector<HTMLElement>('.planche[data-cadence]');
+	const calme = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+	if (planche && !calme) {
+		const dessins = [...planche.querySelectorAll<HTMLImageElement>('.dessin')];
+		const ordre = [...dessins.keys(), ...[...dessins.keys()].slice(1, -1).reverse()];
+		let pas = 0;
+		// On attend que tous les dessins soient chargés, pour ne pas montrer de trou.
+		const charge = (d: HTMLImageElement) =>
+			d.complete ? Promise.resolve() : new Promise((fini) => d.addEventListener('load', fini, { once: true }));
+		Promise.all(dessins.map(charge)).then(() => {
+			setInterval(() => {
+				pas = (pas + 1) % ordre.length;
+				// Chaque dessin couvre les précédents : on montre tous ceux jusqu'au dessin courant.
+				dessins.forEach((d, i) => d.classList.toggle('montre', i <= ordre[pas]));
+			}, 1000 / Number(planche.dataset.cadence));
+		});
+	}
 </script>
 
 <style>
@@ -71,7 +102,7 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 	.planche {
 		position: relative;
 		/* Le dessin entier, le plus grand possible dans la fenêtre. */
-		width: min(100vw, calc(100dvh * 2360 / 1640));
+		width: min(100vw, calc(100dvh * var(--proportion)));
 		container-type: inline-size;
 	}
 	.dessin {
@@ -79,6 +110,24 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 		width: 100%;
 		height: 100%;
 		max-width: none;
+	}
+
+	/* Les dessins suivants sont posés sur le premier, et montrés chacun à son tour. */
+	.suivant {
+		position: absolute;
+		inset: 0;
+		visibility: hidden;
+	}
+	.suivant:global(.montre) {
+		visibility: visible;
+	}
+	.fondu .suivant {
+		visibility: visible;
+		opacity: 0;
+		transition: opacity var(--pas) ease-in-out;
+	}
+	.fondu .suivant:global(.montre) {
+		opacity: 1;
 	}
 
 	.zone {

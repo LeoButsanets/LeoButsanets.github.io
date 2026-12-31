@@ -33,6 +33,9 @@ export interface Lumiere {
 	ancre: [number, number];
 	/** Portée du halo, en pixels du dessin. */
 	rayon: number;
+	/** Si présent, le halo prend cette forme (points en pixels du dessin) au lieu d'un rond ;
+	 *  `rayon` ne sert alors plus. */
+	forme?: [number, number][];
 	couleur: string;
 	/** De 0 à 1 : à quel point elle chasse l'obscurité. */
 	force: number;
@@ -42,17 +45,19 @@ export interface Lumiere {
 
 type Point = [number, number];
 
-/** Un faisceau : la lumière part de la vitre et tombe sur le sol. Points en pixels du dessin. */
-export interface Faisceau {
-	/** Les quatre coins de la vitre : haut gauche, haut droite, bas droite, bas gauche. */
-	vitre: [Point, Point, Point, Point];
-	/** Les quatre coins de la tache au sol, dans le même ordre. */
-	sol: [Point, Point, Point, Point];
+/** Une nappe de lumière aux bords droits (rayons d'une fenêtre, cône d'une lampe).
+ *  Points en pixels du dessin. Elle s'estompe en s'éloignant du premier point de `sens`, et s'éteint à la distance du second. */
+export interface Nappe {
+	/** Le contour de la zone éclairée. Il va plus loin que la portée,
+	 *  pour que la lumière s'éteigne avant d'atteindre son bord. */
+	points: Point[];
+	/** D'où part la lumière, et jusqu'où elle porte avant de s'éteindre. */
+	sens: [Point, Point];
 	couleur: string;
-	/** De 0 à 1 : à quel point la tache chasse l'obscurité. */
+	/** De 0 à 1 : à quel point elle chasse l'obscurité. */
 	force: number;
-	/** Nombre de traits lumineux entre la vitre et le sol. */
-	traits: number;
+	/** Vrai si la lampe l'allume et l'éteint. */
+	interrupteur?: boolean;
 }
 
 export interface Piece {
@@ -64,8 +69,8 @@ export interface Piece {
 	objets: ObjetScene[];
 	/** Passages vers d'autres pièces tant qu'aucune porte n'est dessinée. */
 	passages?: { nom: string; vers: string }[];
-	/** Lumière qui entre par une fenêtre et dessine une tache au sol. */
-	faisceaux?: Faisceau[];
+	/** Rayons de la fenêtre et cônes des lampes. */
+	nappes?: Nappe[];
 	/** Si présent, la pièce passe du jour à la nuit selon l'heure du visiteur. */
 	lumieres?: Lumiere[];
 }
@@ -77,25 +82,65 @@ export const pieces: Piece[] = [
 		adresse: '/',
 		// Dessinée dans Procreate : les objets viennent de chambre.calques.json
 		// (produit par outils/psd_vers_scene.py), qui donne aussi leurs zones.
-		cadre: [0, 0, 2360, 1640],
+		// Les mesures sont ramenées à 2360 de large, quelle que soit la taille de la toile.
+		cadre: [0, 0, 2360, 1699],
 		passages: [{ nom: 'salon', vers: '/salon' }],
+		// Halos à la forme de ce qui éclaire : les abat-jour et l'écran.
 		lumieres: [
-			{ objet: 'lampe', ancre: [0.5, 0.3], rayon: 620, couleur: '#ffc76b', force: 1, interrupteur: true },
-			{ objet: 'ordinateur', ancre: [0.5, 0.4], rayon: 420, couleur: '#8fb8ff', force: 0.7 }
+			{ objet: 'lampe', ancre: [0.5, 0.2], rayon: 0, forme: [[950, 545], [1098, 545], [1145, 672], [902, 672]], couleur: '#ffc76b', force: 1, interrupteur: true },
+			{ objet: 'lampe-chevet', ancre: [0.5, 0.3], rayon: 0, forme: [[68, 892], [144, 888], [165, 1015], [48, 1015]], couleur: '#ffe0a3', force: 1, interrupteur: true },
+			{ objet: 'ordinateur', ancre: [0.5, 0.35], rayon: 0, forme: [[1400, 480], [1710, 455], [1705, 660], [1412, 698]], couleur: '#8fb8ff', force: 0.9 }
 		],
-		faisceaux: [
+		// Tracés repris du dessin de la lumière (Room, calque de traits).
+		nappes: [
 			{
-				vitre: [[1912, 270], [2155, 331], [2132, 739], [1827, 689]],
-				sol: [[1330, 1250], [1810, 1205], [1700, 1500], [1170, 1550]],
-				couleur: '#c9d6ff',
-				force: 0.9,
-				traits: 6
+				// La fenêtre : une nappe droite qui traverse la pièce.
+				points: [[1918, 360], [2207, 425], [2171, 785], [950, 1961], [376, 1556], [345, 1338], [366, 1026]],
+				sens: [[2050, 570], [700, 1150]],
+				couleur: '#cfe0ff',
+				force: 0.75
+			},
+			{
+				// Lampe du guéridon, vers le plafond.
+				points: [[968, 566], [1080, 566], [1230, -103], [874, 113]],
+				sens: [[1024, 566], [1040, 180]],
+				couleur: '#ffd27a',
+				force: 0.8,
+				interrupteur: true
+			},
+			{
+				// Lampe du guéridon, vers le sol.
+				points: [[926, 655], [1121, 655], [1443, 1098], [606, 1108]],
+				sens: [[1024, 655], [1024, 950]],
+				couleur: '#ffd27a',
+				force: 0.8,
+				interrupteur: true
+			},
+			{
+				// Lampe de chevet, vers le plafond.
+				points: [[80, 905], [132, 900], [185, 631], [-29, 590]],
+				sens: [[105, 903], [90, 700]],
+				couleur: '#ffe0a3',
+				force: 0.7,
+				interrupteur: true
+			},
+			{
+				// Lampe de chevet, vers le sol.
+				points: [[65, 1003], [148, 1003], [412, 1145], [-1, 1173]],
+				sens: [[105, 1003], [170, 1130]],
+				couleur: '#ffe0a3',
+				force: 0.7,
+				interrupteur: true
 			}
 		],
 		objets: [
 			{ id: 'lit', nom: 'Lit', vers: '/reves' },
 			{ id: 'chevet', nom: 'Table de chevet', vers: '/blog' },
+			{ id: 'livre', nom: 'Livre', mot: 'Lecture du moment : la page arrive bientôt.' },
+			{ id: 'casque', nom: 'Casque', mot: 'Musique du moment : la page arrive bientôt.' },
+			{ id: 'cadre', nom: 'Dessin encadré', vers: '/dessins' },
 			{ id: 'lampe', nom: 'Lampe', action: 'lampe' },
+			{ id: 'lampe-chevet', nom: 'Lampe de chevet', action: 'lampe' },
 			{ id: 'ordinateur', nom: 'Ordinateur', action: 'ecran' },
 			{ id: 'fenetre', nom: 'Fenêtre', mot: 'Dehors, Paris. On pourra bientôt sortir.' }
 		]

@@ -31,7 +31,7 @@ interface Calque {
 	l: number;
 	h: number;
 }
-const listes = import.meta.glob<{ default: { calques: Calque[]; couleurFond?: string } }>('../scene/*.calques.json', {
+const listes = import.meta.glob<{ default: { largeur?: number; hauteur?: number; calques: Calque[]; couleurFond?: string } }>('../scene/*.calques.json', {
 	eager: true
 });
 const liste = listes[`../scene/${piece.id}.calques.json`]?.default;
@@ -49,28 +49,14 @@ const lumieres = (piece.lumieres ?? []).flatMap((l) => {
 });
 const jourNuit = piece.lumieres !== undefined;
 
-// Faisceaux : la vitre, la tache au sol, le volume de lumière entre les deux, et les traits.
-type Pt = [number, number];
-const entre = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-const liste2 = (pts: Pt[]) => pts.map((p) => p.join(',')).join(' ');
-const faisceaux = (piece.faisceaux ?? []).map((f) => {
-	const [vHG, vHD, vBD, vBG] = f.vitre;
-	const [sHG, sHD, sBD, sBG] = f.sol;
-	const traits = Array.from({ length: f.traits }, (_, i) => {
-		const t = (i + 0.5) / f.traits;
-		// Chaque trait part du milieu de la vitre et arrive au milieu de la tache.
-		const depart = entre(entre(vHG, vHD, t), entre(vBG, vBD, t), 0.5);
-		const arrivee = entre(entre(sHG, sHD, t), entre(sBG, sBD, t), 0.5);
-		return { depart, arrivee };
-	});
-	return {
-		...f,
-		vitrePts: liste2(f.vitre),
-		solPts: liste2(f.sol),
-		volumePts: liste2([vHG, vHD, vBD, sHD, sBD, sBG, sHG, vBG]),
-		traits
-	};
-});
+// Nappes de lumière : rayons de la fenêtre, cônes des lampes.
+const nappes = (piece.nappes ?? []).map((n, i) => ({
+	...n,
+	id: `nappe-${i}`,
+	// La lumière s'éteint à cette distance de sa source.
+	portee: Math.hypot(n.sens[1][0] - n.sens[0][0], n.sens[1][1] - n.sens[0][1]),
+	pts: n.points.map((p) => p.join(',')).join(' ')
+}));
 
 const elements = [
 	...calques.map((c) => ({ calque: c, objet: config.get(c.id) })),
@@ -106,7 +92,7 @@ const titre = piece.adresse === '/' ? undefined : piece.nom;
 			<clipPath id="cadre">
 				<rect x={cx} y={cy} width={cl} height={ch} />
 			</clipPath>
-			<image href={fond.src} width={fond.width} height={fond.height} clip-path="url(#cadre)" />
+			<image href={fond.src} width={liste?.largeur ?? fond.width} height={liste?.hauteur ?? fond.height} clip-path="url(#cadre)" />
 			{
 				elements.map(({ calque, objet: o }) => {
 					const image = calque && dessins.get(calque.id);
@@ -169,59 +155,51 @@ const titre = piece.adresse === '/' ? undefined : piece.nom;
 									<stop offset="1" stop-color={l.couleur} stop-opacity="0" />
 								</radialGradient>
 							))}
-							<filter id="flou-doux" x="-20%" y="-20%" width="140%" height="140%">
-								<feGaussianBlur stdDeviation="16" />
-							</filter>
-							<filter id="flou-trait" x="-20%" y="-20%" width="140%" height="140%">
-								<feGaussianBlur stdDeviation="5" />
+							{nappes.map((n) => (
+								<>
+									<radialGradient id={`${n.id}-trou`} gradientUnits="userSpaceOnUse" cx={n.sens[0][0]} cy={n.sens[0][1]} r={n.portee}>
+										<stop offset="0" stop-color="#000" stop-opacity="1" />
+										<stop offset="0.35" stop-color="#000" stop-opacity="0.6" />
+										<stop offset="0.7" stop-color="#000" stop-opacity="0.15" />
+										<stop offset="1" stop-color="#000" stop-opacity="0" />
+									</radialGradient>
+									<radialGradient id={`${n.id}-lueur`} gradientUnits="userSpaceOnUse" cx={n.sens[0][0]} cy={n.sens[0][1]} r={n.portee}>
+										<stop offset="0" stop-color={n.couleur} stop-opacity="1" />
+										<stop offset="0.35" stop-color={n.couleur} stop-opacity="0.6" />
+										<stop offset="0.7" stop-color={n.couleur} stop-opacity="0.15" />
+										<stop offset="1" stop-color={n.couleur} stop-opacity="0" />
+									</radialGradient>
+								</>
+							))}
+							<filter id="flou-halo" x="-60%" y="-60%" width="220%" height="220%">
+								<feGaussianBlur stdDeviation="26" />
 							</filter>
 							{/* Le voile est plein partout, sauf autour des lumières. */}
 							<mask id="voile-masque" maskUnits="userSpaceOnUse" x="-20000" y="-20000" width="40000" height="40000">
 								<rect x="-20000" y="-20000" width="40000" height="40000" fill="#fff" />
-								{lumieres.map((l) => (
-									<circle
-										class:list={['trou', { interrupteur: l.interrupteur }]}
-										cx={l.x}
-										cy={l.y}
-										r={l.rayon}
-										fill="url(#trou)"
-										style={`--force: ${l.force}`}
-									/>
-								))}
-								{faisceaux.map((f) => (
-									<g filter="url(#flou-doux)">
-										<polygon points={f.volumePts} fill="#000" opacity="0.18" />
-										<polygon points={f.vitrePts} fill="#000" opacity="0.75" />
-										<polygon points={f.solPts} fill="#000" opacity={f.force} />
-									</g>
+								{lumieres.map((l) =>
+									l.forme ? (
+										<polygon class:list={['trou', { interrupteur: l.interrupteur }]} points={l.forme.map((p) => p.join(',')).join(' ')} fill="#000" filter="url(#flou-halo)" style={`--force: ${l.force}`} />
+									) : (
+										<circle class:list={['trou', { interrupteur: l.interrupteur }]} cx={l.x} cy={l.y} r={l.rayon} fill="url(#trou)" style={`--force: ${l.force}`} />
+									)
+								)}
+								{nappes.map((n) => (
+									<polygon class:list={['trou', { interrupteur: n.interrupteur }]} points={n.pts} fill={`url(#${n.id}-trou)`} style={`--force: ${n.force}`} />
 								))}
 							</mask>
 						</defs>
 						<rect class="voile" x="-20000" y="-20000" width="40000" height="40000" mask="url(#voile-masque)" />
-						{lumieres.map((l) => (
-							<circle
-								class:list={['lueur', { interrupteur: l.interrupteur }]}
-								cx={l.x}
-								cy={l.y}
-								r={l.rayon * 0.8}
-								fill={`url(#lueur-${l.objet})`}
-							/>
-						))}
-						{faisceaux.map((f) => (
-							<g class="faisceau">
-								<polygon points={f.solPts} fill={f.couleur} opacity="0.3" filter="url(#flou-doux)" />
-								<g filter="url(#flou-trait)" stroke={f.couleur} stroke-linecap="round">
-									{f.traits.map((t, i) => (
-										<line
-											x1={t.depart[0]}
-											y1={t.depart[1]}
-											x2={t.arrivee[0]}
-											y2={t.arrivee[1]}
-											stroke-width={i % 2 ? 10 : 22}
-											opacity={i % 2 ? 0.35 : 0.2}
-										/>
-									))}
-								</g>
+						{lumieres.map((l) =>
+							l.forme ? (
+								<polygon class:list={['lueur', { interrupteur: l.interrupteur }]} points={l.forme.map((p) => p.join(',')).join(' ')} fill={l.couleur} fill-opacity="0.4" filter="url(#flou-halo)" />
+							) : (
+								<circle class:list={['lueur', { interrupteur: l.interrupteur }]} cx={l.x} cy={l.y} r={l.rayon * 0.8} fill={`url(#lueur-${l.objet})`} />
+							)
+						)}
+						{nappes.map((n) => (
+							<g class:list={['lueur', { interrupteur: n.interrupteur }]}>
+								<polygon points={n.pts} fill={`url(#${n.id}-lueur)`} opacity="0.16" />
 							</g>
 						))}
 					</>
@@ -348,15 +326,13 @@ const titre = piece.adresse === '/' ? undefined : piece.nom;
 		opacity: var(--force);
 		transition: opacity 0.5s ease;
 	}
-	.lueur,
-	.faisceau {
+	.lueur {
 		mix-blend-mode: screen;
 		opacity: 0;
 		pointer-events: none;
 		transition: opacity 0.5s ease;
 	}
-	.piece[data-moment='nuit'] .lueur,
-	.piece[data-moment='nuit'] .faisceau {
+	.piece[data-moment='nuit'] .lueur {
 		opacity: 1;
 	}
 	/* La lampe allumée en plein jour : juste une lueur discrète. */

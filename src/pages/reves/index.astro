@@ -1,12 +1,18 @@
 ---
 // Le lit mène ici : le personnage dort. Un clic sur lui ouvre le carnet de rêves.
+// Trois dessins du même moment, tracés trois fois : le trait qui tremble le fait vivre.
 import Scene from '../../components/Scene.astro';
-import dessin from '../../assets/scenes/reves.jpg';
+import dessin1 from '../../assets/scenes/reves-1.jpg';
+import dessin2 from '../../assets/scenes/reves-2.jpg';
+import dessin3 from '../../assets/scenes/reves-3.jpg';
 ---
 
 <Scene
 	titre="Rêves"
-	dessin={dessin}
-	fond="#bbaee7"
-	liens={[{ nom: 'Lire ses rêves', vers: '/reves/carnet', zone: [32, 21, 25, 40] }]}
+	dessin={dessin1}
+	suite={[dessin2, dessin3]}
+	cadence={2.5}
+	fondu
+	fond="#f3cc7b"
+	liens={[{ nom: 'Lire ses rêves', vers: '/reves/carnet', zone: [37, 13, 33, 38] }]}
 />
