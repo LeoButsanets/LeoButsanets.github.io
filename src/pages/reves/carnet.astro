@@ -1,66 +1,109 @@
 ---
-// Le carnet de rêves : une page de notes toute simple, du plus récent au plus ancien.
+// Le carnet de rêves : le personnage tombe dans son rêve, et le texte s'écrit
+// dans le cadre tracé au-dessus de lui. Un rêve à la fois, on passe de l'un à l'autre.
 // Un rêve = un fichier dans src/content/reves/ (voir le LISEZMOI de ce dossier).
 import { render } from 'astro:content';
-import Base from '../../layouts/Base.astro';
+import Scene from '../../components/Scene.astro';
 import { formaterDate, listerReves } from '../../lib/contenu';
+import dessin from '../../assets/scenes/carnet-jour.jpg';
+import dessinNuit from '../../assets/scenes/carnet-nuit.jpg';
 
+// Du plus récent au plus ancien.
 const reves = await Promise.all(
 	(await listerReves()).map(async (r) => ({ ...r, Texte: (await render(r)).Content }))
 );
 ---
 
-<Base immersif titre="Carnet de rêves">
-	<main class="carnet">
-		<p class="retour"><a href="/reves">← retour au lit</a></p>
-		<h1>Rêves</h1>
-		{reves.length === 0 && <p class="vide">Rien de noté pour l'instant.</p>}
-		{
-			reves.map((r) => (
-				<article>
-					<p class="date">{formaterDate(r.data.date)}</p>
-					{r.data.titre && <h2>{r.data.titre}</h2>}
-					<r.Texte />
-				</article>
-			))
-		}
-	</main>
-</Base>
+<Scene
+	titre="Rêves"
+	dessin={dessin}
+	fond="#3b3bd2"
+	nuit={{ dessin: dessinNuit, fond: '#000000' }}
+	ton="sombre"
+	cadrage="35% 100%"
+	panneau={[7, 1, 91, 35]}
+	retour={{ nom: 'lit', vers: '/reves' }}
+>
+	{reves.length === 0 && <p class="vide">Rien de noté pour l'instant.</p>}
+	{
+		reves.length > 1 && (
+			<nav class="jours" aria-label="Changer de rêve">
+				<button type="button" id="avant">← plus ancien</button>
+				<select id="choix" aria-label="Choisir un jour">
+					{reves.map((r, i) => (
+						<option value={i}>{formaterDate(r.data.date)}</option>
+					))}
+				</select>
+				<button type="button" id="apres">plus récent →</button>
+			</nav>
+		)
+	}
+	{
+		reves.map((r, i) => (
+			<article hidden={i > 0}>
+				<p class="date">{formaterDate(r.data.date)}</p>
+				{r.data.titre && <h2>{r.data.titre}</h2>}
+				<r.Texte />
+			</article>
+		))
+	}
+</Scene>
 
 <script>
-	document.addEventListener('keydown', (e) => {
-		if (e.key === 'Escape') location.href = '/reves';
-	});
+	// Un seul rêve affiché ; les boutons et la liste passent de l'un à l'autre.
+	const reves = [...document.querySelectorAll<HTMLElement>('.panneau article')];
+	const avant = document.querySelector<HTMLButtonElement>('#avant');
+	const apres = document.querySelector<HTMLButtonElement>('#apres');
+	const choix = document.querySelector<HTMLSelectElement>('#choix');
+	let courant = 0;
+	const montrer = (i: number) => {
+		courant = Math.max(0, Math.min(reves.length - 1, i));
+		reves.forEach((r, n) => (r.hidden = n !== courant));
+		// La liste va du plus récent (0) au plus ancien.
+		if (avant) avant.disabled = courant === reves.length - 1;
+		if (apres) apres.disabled = courant === 0;
+		if (choix) choix.value = String(courant);
+	};
+	avant?.addEventListener('click', () => montrer(courant + 1));
+	apres?.addEventListener('click', () => montrer(courant - 1));
+	choix?.addEventListener('change', () => montrer(Number(choix.value)));
+	if (reves.length) montrer(0);
 </script>
 
 <style>
-	.carnet {
-		max-width: 34rem;
-		margin: 0 auto;
-		padding: 2rem 1.25rem 5rem;
-		line-height: 1.65;
+	.jours {
+		display: flex;
+		align-items: center;
+		gap: 0.8em;
+		margin: 0 0 1em;
+		font-size: 0.85em;
 	}
-	.retour {
-		margin: 0 0 3rem;
-		font-size: 0.95rem;
+	.jours button,
+	.jours select {
+		font: inherit;
+		color: inherit;
+		background: none;
+		border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+		border-radius: 999px;
+		padding: 0.2em 0.8em;
+		cursor: pointer;
 	}
-	h1 {
-		margin: 0 0 2.5rem;
-		font-size: 1.6rem;
+	.jours select option {
+		color: #1c1c3a;
 	}
-	article {
-		padding: 1.75rem 0;
-		border-top: 1px solid var(--trait);
+	.jours button:disabled {
+		opacity: 0.3;
+		cursor: default;
 	}
 	.date,
 	.vide {
 		margin: 0;
-		font-size: 0.9rem;
-		color: var(--discret);
+		font-size: 0.85em;
+		opacity: 0.7;
 	}
 	h2 {
-		margin: 0.15rem 0 0.6rem;
-		font-size: 1.15rem;
+		margin: 0.1em 0 0.5em;
+		font-size: 1.2em;
 	}
 	article :global(p:last-child) {
 		margin-bottom: 0;

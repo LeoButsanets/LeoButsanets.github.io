@@ -23,21 +23,44 @@ interface Props {
 	liens?: { nom: string; vers: string; zone: Rectangle }[];
 	/** Où poser un panneau de contenu, en % du dessin. Sans lui, le dessin est seul. */
 	panneau?: Rectangle;
+	/** Version de nuit du dessin (même taille), montrée de 19 h à 7 h chez le visiteur,
+	 *  avec sa couleur de fond. Pour essayer : ?moment=nuit ou ?moment=jour. */
+	nuit?: { dessin: ImageMetadata; fond: string };
+	/** 'sombre' : dessin foncé. Le panneau n'a plus de papier, le texte est clair,
+	 *  écrit directement dans le dessin. */
+	ton?: 'clair' | 'sombre';
+	/** Téléphone en hauteur : quelle partie du dessin garder (comme object-position). */
+	cadrage?: string;
 	/** D'où l'on vient : le lien de sortie de la scène. */
 	retour?: { nom: string; vers: string };
 }
-const { titre, dessin, suite = [], cadence = 5, fondu = false, fond, liens = [], panneau, retour = { nom: 'chambre', vers: '/' } } = Astro.props;
+const { titre, dessin, suite = [], cadence = 5, fondu = false, fond, liens = [], panneau, nuit, ton = 'clair', cadrage = '38% 40%', retour = { nom: 'chambre', vers: '/' } } = Astro.props;
 const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;height:${h}%`;
 ---
 
 <Base immersif titre={titre}>
-	<main class="scene" style={`--scene-fond: ${fond}`}>
+	<main class:list={['scene', ton]} style={`--scene-fond: ${fond}; --cadrage: ${cadrage}`}>
+		{
+			nuit && (
+				<script is:inline define:vars={{ fondNuit: nuit.fond }}>
+					{/* Avant le premier affichage, comme dans la chambre. */}
+					const scene = document.currentScript.parentElement;
+					const force = new URLSearchParams(location.search).get('moment');
+					const h = new Date().getHours();
+					if (force ? force === 'nuit' : h >= 19 || h < 7) {
+						scene.dataset.moment = 'nuit';
+						scene.style.setProperty('--scene-fond', fondNuit);
+					}
+				</script>
+			)
+		}
 		<div
 			class:list={['planche', { fondu }]}
 			style={`aspect-ratio: ${dessin.width} / ${dessin.height}; --proportion: ${dessin.width / dessin.height}; --pas: ${1 / cadence}s`}
 			data-cadence={suite.length ? cadence : undefined}
 		>
 			<img class="dessin" src={dessin.src} alt="" />
+			{nuit && <img class="dessin de-nuit" src={nuit.dessin.src} alt="" />}
 			{suite.map((image) => <img class="dessin suivant" src={image.src} alt="" />)}
 			{liens.map((l) => <a class="zone" href={l.vers} aria-label={l.nom} title={l.nom} style={place(l.zone)} />)}
 			{
@@ -130,6 +153,16 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 		opacity: 1;
 	}
 
+	/* Le dessin de nuit recouvre celui de jour. */
+	.de-nuit {
+		position: absolute;
+		inset: 0;
+		display: none;
+	}
+	.scene[data-moment='nuit'] .de-nuit {
+		display: block;
+	}
+
 	.zone {
 		position: absolute;
 		border-radius: 30%;
@@ -155,6 +188,15 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 	.panneau h1 {
 		margin: 0 0 0.6em;
 		font-size: 1.5em;
+	}
+
+	/* Dessin foncé : pas de papier, le texte clair est écrit dans le dessin. */
+	.sombre {
+		--encre: #f4f2ff;
+		--papier: transparent;
+	}
+	.sombre .panneau {
+		border: none;
 	}
 
 	.invisible {
@@ -187,7 +229,7 @@ const place = ([x, y, l, h]: Rectangle) => `left:${x}%;top:${y}%;width:${l}%;hei
 		.planche:has(.panneau) .dessin {
 			height: 46dvh;
 			object-fit: cover;
-			object-position: 38% 40%;
+			object-position: var(--cadrage);
 		}
 		.planche:has(.panneau) .zone {
 			display: none;
